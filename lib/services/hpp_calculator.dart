@@ -1,45 +1,68 @@
-import '../models/perhitungan_models.dart';
+import 'dart:math';
+import 'fuzzy_sugeno.dart';
 
-class HppCalculator {
-  static RekapPeriode hitungPeriode({
-    required List<CatatanHarian> catatan,
-    double hargaKarung = 360000,
-    double beratKarungKg = 50,
-    double pakanDefaultKg = 50,
-  }) {
-    final int jumlahHari = catatan.length;
+const permintaanPilihan = <String, double>{
+  'Pasca Lebaran': 20,
+  'Bulan biasa': 40,
+  'Menjelang puasa': 70,
+  'Puasa sampai Lebaran': 90,
+};
 
-    if (jumlahHari == 0 || beratKarungKg <= 0) {
-      return const RekapPeriode(
-        jumlahHari: 0,
-        totalTelur: 0,
-        totalPakanKg: 0,
-        biayaPakan: 0,
-        hppPerButir: 0,
-        stokPerHari: 0,
-      );
-    }
+class Hasil {
+  final int jumlahHari, totalTelur;
+  final double totalPakan, biayaPakan, hpp, fuzzy, saran, tawaran;
+  Hasil({
+    required this.jumlahHari,
+    required this.totalTelur,
+    required this.totalPakan,
+    required this.biayaPakan,
+    required this.hpp,
+    required this.fuzzy,
+    required this.saran,
+    required this.tawaran,
+  });
 
-    int totalTelur = 0;
-    double totalPakanKg = 0;
+  String get status => statusTawaran(tawaran, hpp);
+  double get kenaikanPersen => (saran / tawaran - 1) * 100;
+  double get pendapatanTawaran => totalTelur * tawaran;
+  double get pendapatanSaran => totalTelur * saran;
+}
 
-    for (final item in catatan) {
-      totalTelur += item.telurBisaDijual;
-      totalPakanKg += item.pakanKg ?? pakanDefaultKg;
-    }
+/// Dibandingkan dalam rupiah bulat, sama seperti yang tampil di layar.
+String statusTawaran(double tawaran, double hpp) {
+  final selisih = tawaran.round() - hpp.round();
+  if (selisih < 0) return 'Di bawah biaya pakan';
+  if (selisih == 0) return 'Impas';
+  return 'Di atas biaya pakan';
+}
 
-    final double hargaPerKg = hargaKarung / beratKarungKg;
-    final double biayaPakan = totalPakanKg * hargaPerKg;
-    final double hppPerButir = totalTelur > 0 ? biayaPakan / totalTelur : 0;
-    final double stokPerHari = totalTelur / jumlahHari;
-
-    return RekapPeriode(
-      jumlahHari: jumlahHari,
-      totalTelur: totalTelur,
-      totalPakanKg: totalPakanKg,
-      biayaPakan: biayaPakan,
-      hppPerButir: hppPerButir,
-      stokPerHari: stokPerHari,
-    );
+Hasil hitungHarga({
+  required int jumlahHari,
+  required int totalTelur,
+  required double totalPakan,
+  required double hargaKarung,
+  required double beratKarung,
+  required double permintaan,
+  required double tawaran,
+  required bool batasHpp,
+}) {
+  if (jumlahHari <= 0 || totalTelur <= 0) {
+    throw ArgumentError('Belum ada catatan harian. Total telur masih 0.');
   }
+  if (hargaKarung <= 0 || beratKarung <= 0 || tawaran <= 0) {
+    throw ArgumentError('Harga pakan dan tawaran mitra harus lebih dari 0.');
+  }
+  final biaya = totalPakan * (hargaKarung / beratKarung);
+  final hpp = biaya / totalTelur;
+  final fuzzy = FuzzySugeno.hitung(hpp, totalTelur / jumlahHari, permintaan);
+  return Hasil(
+    jumlahHari: jumlahHari,
+    totalTelur: totalTelur,
+    totalPakan: totalPakan,
+    biayaPakan: biaya,
+    hpp: hpp,
+    fuzzy: fuzzy,
+    saran: batasHpp ? max(fuzzy, hpp) : fuzzy,
+    tawaran: tawaran,
+  );
 }
